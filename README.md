@@ -55,7 +55,9 @@ same language.
 |---|---|---|
 | `--format`, `-f` | `landscape` | `landscape` 1920×1080, `square` 1080×1080, `portrait` 1080×1920 |
 | `--video-size WxH` | | custom size in pixels, e.g. `1280x720` |
-| `--out`, `-o` | `<gpx>_<format>.mp4` | `.mp4` or `.gif` |
+| `--out`, `-o` | `<Title>_<format>_<theme>.mp4` | `.mp4` or `.gif` (e.g. `Pic-de-Cagire_landscape_wood.mp4`) |
+| `--out-dir` | next to the GPX | folder for the default file name |
+| `--gif` | off | GIF instead of MP4 when `--out` is not given |
 | `--fps` | 30 | frames per second; 12 to 20 is plenty for a GIF |
 | `--seconds` | 12 | seconds for the track to draw itself |
 | `--speed KM_PER_S` | | pace in km of track per second instead of `--seconds` (`1` draws a 12 km hike in 12 s) |
@@ -72,6 +74,7 @@ same language.
 | `--theme` | `wood` | any gpx2map theme (`gpx2anim.bat --list-themes`) |
 | `--track-color`, `--bg-color`, `--text-color`, `--contours-color`, `--index-color`, `--water-color`, `--water-edge-color`, `--profile-color`, `--curve-color` | theme | colour overrides, `#RRGGBB` or `none` |
 | `--set KEY=VALUE` | | any other theme key (`fade`, `grain`, `sat_dim`, `track_halo`...) |
+| `--no-labels` / `--map-label-size MM` | labels on | lake names and highest point written on the map |
 | `--track-width MM` | 1.1 | width of the track in plate millimetres (the plate is 320 × 180 mm for 16:9, so 1 mm is 6 px) |
 | `--marker-color` / `--marker-size` | track colour / 1.6 | the moving dot at the head of the track and on the profile; `--no-marker` removes it |
 | `--fill-alpha` | 0.25 | opacity of the area under the profile curve (0 = none) |

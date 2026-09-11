@@ -211,7 +211,9 @@ def main():
     ap = engine.build_parser(add_output=False, description="GPX -> animated GIF / MP4: the track draws itself over "
                                                             "the contour map while the elevation profile fills up.")
     g = ap.add_argument_group("video")
-    g.add_argument("--out", "-o", help="output .mp4 or .gif (default: <gpx>_<format>.mp4 next to the first GPX)")
+    g.add_argument("--out", "-o", help="output .mp4 or .gif (default: <Title>_<format>_<theme>.mp4 next to the first GPX)")
+    g.add_argument("--out-dir", help="folder for the default file name")
+    g.add_argument("--gif", action="store_true", help="write a GIF instead of an MP4 when --out is not given")
     g.add_argument("--video-size", metavar="WxH", help="custom size in pixels (e.g. 1280x720); otherwise --format "
                                                         "gives landscape 1920x1080, square 1080x1080, portrait 1080x1920")
     g.add_argument("--fps", type=int, default=30, help="frames per second (12 to 20 is plenty for a GIF)")
@@ -248,11 +250,7 @@ def main():
     args.size = (W / PX_PER_MM, H / PX_PER_MM)
 
     # ---- output ----
-    base = os.path.splitext(args.gpx[0])[0]
-    if not args.out:
-        args.out = base + ("_" + (args.format if args.format in FORMATS else "landscape")
-                           if not args.video_size else f"_{W}x{H}") + ".mp4"
-    ext = os.path.splitext(args.out)[1].lower()
+    ext = os.path.splitext(args.out)[1].lower() if args.out else (".gif" if args.gif else ".mp4")
     if args.still is None and ext not in (".mp4", ".gif"):
         ap.error("--out must end with .mp4 or .gif")
     ffmpeg = find_ffmpeg(args.ffmpeg) if (ext == ".mp4" and args.still is None) else None
@@ -262,6 +260,11 @@ def main():
 
     # ---- the plate (engine) and its static rendering (render) ----
     plate = engine.build(args)
+    if not args.out:
+        out_dir = args.out_dir or os.path.dirname(os.path.abspath(args.gpx[0]))
+        os.makedirs(out_dir, exist_ok=True)
+        shape = f"{W}x{H}" if args.video_size else (args.format if args.format in FORMATS else "landscape")
+        args.out = os.path.join(out_dir, f"{plate.slug}_{shape}_{themes[0]}{ext}")
     route = Route(plate.meta)
     curve = np.asarray(plate.meta["profile"]["curve_mm"]) if plate.meta.get("profile") else None
 
@@ -272,7 +275,8 @@ def main():
     log(f"Background: {themes[0]}, {W}x{H} px")
     bg = render.render_array(plate, theme, dpi=W / (plate.W / 25.4),
                              exclude=("frame", "track", "track_line", "profile_fill"),
-                             skip_polyline=is_curve, cache_dir=args.cache_dir)
+                             skip_polyline=is_curve, cache_dir=args.cache_dir,
+                             labels=not args.no_labels, label_size_mm=args.map_label_size)
     if bg.shape[1] != W or bg.shape[0] != H:
         from PIL import Image
         bg = np.asarray(Image.fromarray(bg).resize((W, H), Image.LANCZOS))
