@@ -75,6 +75,8 @@ same language.
 | `--track-color`, `--bg-color`, `--text-color`, `--contours-color`, `--index-color`, `--water-color`, `--water-edge-color`, `--profile-color`, `--curve-color` | theme | colour overrides, `#RRGGBB` or `none` |
 | `--set KEY=VALUE` | | any other theme key (`fade`, `grain`, `sat_dim`, `track_halo`...) |
 | `--no-labels` / `--map-label-size MM` | labels on | lake names and highest point written on the map |
+| `--no-scale-bar` / `--no-north` | off | drop the scale bar / the north arrow |
+| `--no-counters` / `--counter-size MM` | counters on, 4 mm | live distance and elevation readout that ticks with the moving head |
 | `--track-width MM` | 1.1 | width of the track in plate millimetres (the plate is 320 × 180 mm for 16:9, so 1 mm is 6 px) |
 | `--marker-color` / `--marker-size` | track colour / 1.6 | the moving dot at the head of the track and on the profile; `--no-marker` removes it |
 | `--fill-alpha` | 0.25 | opacity of the area under the profile curve (0 = none) |
@@ -92,7 +94,7 @@ follow each other without a pause.
    plate outline: this is the background.
 3. Each frame draws the revealed part of the track with Pillow (supersampled, with the theme's
    halo when it has one), the profile curve and the area under it up to the current distance,
-   and the dots.
+   the dots, and the live distance / elevation counters (top-left of the map, read off the profile).
 4. Frames are piped to ffmpeg (H.264, `yuv420p`) or quantised to a shared 255-colour palette
    and written as a GIF.
 

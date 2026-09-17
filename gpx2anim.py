@@ -66,7 +66,15 @@ class Route:
         if prof:
             x0, y0, x1, y1 = prof["rect_mm"]
             self.profile = dict(x0=x0, y0=y0, x1=x1, y1=y1, curve=np.asarray(prof["curve_mm"], dtype=float),
-                                dist=float(meta.get("distance_m") or self.total))
+                                dist=float(meta.get("distance_m") or self.total),
+                                ele_lo=float(prof["ele_lo"]), ele_hi=float(prof["ele_hi"]))
+
+    def elevation(self, phead):
+        """Ground elevation (m) from a point (x, y) on the profile curve."""
+        p = self.profile
+        if not p or phead is None or p["y1"] == p["y0"]:
+            return None
+        return p["ele_lo"] + (p["y1"] - phead[1]) / (p["y1"] - p["y0"]) * (p["ele_hi"] - p["ele_lo"])
 
     def revealed(self, d):
         """Per segment, the points with cumulative distance <= d, plus the interpolated head."""
@@ -110,7 +118,8 @@ def ease(t):
 # ----------------------------------------------------------------------------
 class FrameMaker:
     def __init__(self, background, route, theme, px_per_mm, track_width_mm, marker=True, ss=2,
-                 marker_color=None, marker_size=1.6, fill_alpha=0.25):
+                 marker_color=None, marker_size=1.6, fill_alpha=0.25,
+                 counters=True, counter_size_mm=4.0, font_path=None, lang="en", map_mm=None):
         from PIL import Image
         self.bg = Image.fromarray(background).convert("RGBA")
         self.W, self.H = self.bg.size
@@ -120,6 +129,11 @@ class FrameMaker:
         self.marker_color = marker_color or theme["track"]
         self.marker_size = marker_size
         self.fill_alpha = int(round(255 * min(max(fill_alpha, 0.0), 1.0)))
+        self.counters = counters and map_mm is not None
+        self.counter_size_mm = counter_size_mm
+        self.lang = lang or "en"
+        self.map_mm = map_mm
+        self._font_path, self._fonts = font_path, {}
 
     @staticmethod
     def _rgb(color, alpha=255):
@@ -127,6 +141,25 @@ class FrameMaker:
         r, g, b = (int(c[i:i + 2], 16) for i in (0, 2, 4))
         a = int(c[6:8], 16) if len(c) == 8 else alpha
         return (r, g, b, a)
+
+    def _font(self, size_px):
+        from PIL import ImageFont
+        key = int(size_px)
+        if key not in self._fonts:
+            try:
+                self._fonts[key] = ImageFont.truetype(self._font_path, key) if self._font_path else ImageFont.load_default()
+            except Exception:
+                self._fonts[key] = ImageFont.load_default()
+        return self._fonts[key]
+
+    def _num(self, value, unit, decimals):
+        """Localised number, e.g. '6.2 km' / '6,2 km', '1,850 m' / '1 850 m'."""
+        s = f"{value:.{decimals}f}"
+        if decimals == 0:
+            s = f"{int(round(value)):,}".replace(",", " " if self.lang == "fr" else ",")
+        elif self.lang == "fr":
+            s = s.replace(".", ",")
+        return f"{s} {unit}"
 
     def _polyline(self, dr, pts_mm, width, fill):
         pts = [(float(x) * self.k * self.ss, float(y) * self.k * self.ss) for x, y in pts_mm]
@@ -165,6 +198,22 @@ class FrameMaker:
                 x, y = pt[0] * k * ss, pt[1] * k * ss
                 dr.ellipse([x - r - 2 * ss, y - r - 2 * ss, x + r + 2 * ss, y + r + 2 * ss], fill=edge)
                 dr.ellipse([x - r, y - r, x + r, y + r], fill=self._rgb(self.marker_color))
+        # live counters (distance covered, current elevation), top-left of the map window
+        if self.counters:
+            mx, my, mw, mh = self.map_mm
+            size_px = self.counter_size_mm * k * ss
+            font = self._font(size_px)
+            fill, halo = self._rgb(th["text"]), self._rgb(th["map_bg"] or th["bg"])
+            sw = max(1, int(size_px * 0.16))
+            x0 = (mx + self.counter_size_mm * 0.6) * k * ss
+            y0 = (my + self.counter_size_mm * 0.6) * k * ss
+            lines = [self._num(d / 1000.0, "km", 1)]
+            ele = self.route.elevation(phead)
+            if ele is not None:
+                lines.append(self._num(ele, "m", 0))
+            for n, line in enumerate(lines):
+                dr.text((x0, y0 + n * size_px * 1.15), line, font=font, fill=fill,
+                        anchor="lt", stroke_width=sw, stroke_fill=halo)
         if ss > 1:
             ov = ov.resize((self.W, self.H), Image.LANCZOS)
         return Image.alpha_composite(self.bg, ov).convert("RGB")
@@ -225,6 +274,10 @@ def main():
     g.add_argument("--no-marker", action="store_true", help="no moving dot at the head of the track")
     g.add_argument("--marker-color", metavar="COLOUR", help="colour of the moving dot (default: track colour)")
     g.add_argument("--marker-size", type=float, default=1.6, help="dot radius, in track widths")
+    g.add_argument("--no-counters", action="store_true",
+                   help="no live distance / elevation readout on the map")
+    g.add_argument("--counter-size", type=float, default=4.0, metavar="MM",
+                   help="size of the live counters in plate mm")
     g.add_argument("--fill-alpha", type=float, default=0.25, help="opacity of the area under the profile (0 = none)")
     g.add_argument("--supersample", type=int, default=2, help="anti-aliasing of the moving parts (1 = twice as fast)")
     g.add_argument("--gif-scale", type=float, default=0.5, help="GIF size relative to the video size")
@@ -276,14 +329,18 @@ def main():
     bg = render.render_array(plate, theme, dpi=W / (plate.W / 25.4),
                              exclude=("frame", "track", "track_line", "profile_fill"),
                              skip_polyline=is_curve, cache_dir=args.cache_dir,
-                             labels=not args.no_labels, label_size_mm=args.map_label_size)
+                             labels=not args.no_labels, label_size_mm=args.map_label_size,
+                             scale_bar=not args.no_scale_bar, north=not args.no_north)
     if bg.shape[1] != W or bg.shape[0] != H:
         from PIL import Image
         bg = np.asarray(Image.fromarray(bg).resize((W, H), Image.LANCZOS))
     maker = FrameMaker(bg, route, theme, W / plate.W, args.track_width, marker=not args.no_marker,
                        ss=max(1, args.supersample),
                        marker_color=render.parse_color(args.marker_color) if args.marker_color else None,
-                       marker_size=args.marker_size, fill_alpha=args.fill_alpha)
+                       marker_size=args.marker_size, fill_alpha=args.fill_alpha,
+                       counters=not args.no_counters, counter_size_mm=args.counter_size,
+                       font_path=plate.meta.get("fonts", {}).get("body"), lang=plate.meta.get("lang", "en"),
+                       map_mm=plate.meta["map_mm"])
 
     # ---- timeline ----
     if args.speed:
