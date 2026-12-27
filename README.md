@@ -98,6 +98,9 @@ follow each other without a pause.
 4. Frames are piped to ffmpeg (H.264, `yuv420p`) or quantised to a shared 255-colour palette
    and written as a GIF.
 
+To embed it, `gpx2anim.plan(argv, need_ffmpeg=False)` stops before step 4 and returns a frame
+generator with the video settings, so the host can do the encoding.
+
 Rendering takes about a minute for a 15 s clip at 30 fps and 1080p on a laptop.
 
 ## Licence

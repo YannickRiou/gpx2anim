@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -253,8 +254,20 @@ def write_gif(frames, path, fps, scale):
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
-def main():
-    if "--list-themes" in sys.argv:
+def plan(argv=None, need_ffmpeg=True):
+    """Parse the options, build the plate and the background; returns None when there is nothing
+    left to encode (--list-themes, --still), otherwise a types.SimpleNamespace with:
+      frames     zero-argument callable returning a generator of PIL RGB images (one per video frame)
+      n          number of frames
+      out        output path (.mp4 or .gif)
+      ext        ".mp4" or ".gif"
+      size       (W, H) in pixels
+      fps        frames per second
+      gif_scale  GIF size relative to the video size
+      crf        H.264 quality
+      ffmpeg     ffmpeg executable, or None (always None when need_ffmpeg is False)
+    """
+    if "--list-themes" in (sys.argv[1:] if argv is None else argv):
         render.print_themes()
         return
     ap = engine.build_parser(add_output=False, description="GPX -> animated GIF / MP4: the track draws itself over "
@@ -285,7 +298,7 @@ def main():
     g.add_argument("--still", type=float, metavar="SECONDS", help="write one PNG frame at that time instead of a video")
     g.add_argument("--ffmpeg", help="ffmpeg executable for MP4 output")
     render.add_theme_options(ap)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.speed is not None and args.speed <= 0:
         ap.error("--speed must be positive")
     themes = render.theme_list(args.theme)
@@ -306,8 +319,9 @@ def main():
     ext = os.path.splitext(args.out)[1].lower() if args.out else (".gif" if args.gif else ".mp4")
     if args.still is None and ext not in (".mp4", ".gif"):
         ap.error("--out must end with .mp4 or .gif")
-    ffmpeg = find_ffmpeg(args.ffmpeg) if (ext == ".mp4" and args.still is None) else None
-    if ext == ".mp4" and args.still is None and not ffmpeg:
+    use_ffmpeg = need_ffmpeg and ext == ".mp4" and args.still is None
+    ffmpeg = find_ffmpeg(args.ffmpeg) if use_ffmpeg else None
+    if use_ffmpeg and not ffmpeg:
         raise SystemExit("ffmpeg not found for MP4 output: install it (or `pip install imageio-ffmpeg`), "
                          "pass --ffmpeg, or write a .gif instead")
 
@@ -366,11 +380,19 @@ def main():
                 log(f"  {100 * i // n:3d} %")
             yield maker.frame(dist_at(i / args.fps))
 
-    if ext == ".mp4":
-        write_mp4(frames(), args.out, (W, H), args.fps, ffmpeg, crf=args.crf)
+    return SimpleNamespace(frames=frames, n=n, out=args.out, ext=ext, size=(W, H), fps=args.fps,
+                           gif_scale=args.gif_scale, crf=args.crf, ffmpeg=ffmpeg)
+
+
+def main():
+    job = plan()
+    if job is None:
+        return
+    if job.ext == ".mp4":
+        write_mp4(job.frames(), job.out, job.size, job.fps, job.ffmpeg, crf=job.crf)
     else:
-        write_gif(frames(), args.out, args.fps, args.gif_scale)
-    log(f"Written: {args.out} ({os.path.getsize(args.out) / 1e6:.1f} MB)")
+        write_gif(job.frames(), job.out, job.fps, job.gif_scale)
+    log(f"Written: {job.out} ({os.path.getsize(job.out) / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":
